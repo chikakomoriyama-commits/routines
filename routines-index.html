@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>定期リマインダー</title>
+<meta name="theme-color" content="#FAF7F0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #FAF7F0;
+    --ink: #1A1810;
+    --muted: #6A6455;
+    --faint: #8A8478;
+    --accent: #7A6240;
+    --paper: #FFFDF6;
+    --warn: #A8432F;
+    --ok: #3d7a53;
+    --hairline: rgba(60, 50, 30, 0.18);
+    --hairline-strong: rgba(60, 50, 30, 0.35);
+  }
+  body {
+    font-family: 'Zen Kaku Gothic New', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px 80px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app { width: 100%; max-width: 560px; }
+  h1 { font-family: 'Fraunces', serif; font-size: 26px; font-weight: 500; }
+  .lead { font-size: 12.5px; color: var(--muted); margin-top: 2px; margin-bottom: 24px; }
+  .topbar { display: flex; justify-content: space-between; align-items: flex-start; }
+  .topbar button {
+    font-family: inherit; font-size: 12px; padding: 5px 13px; border-radius: 999px;
+    border: 1px solid var(--hairline-strong); background: var(--paper); cursor: pointer; color: var(--ink);
+  }
+
+  #login { text-align: center; padding: 80px 0; }
+  #login h1 { margin-bottom: 8px; }
+  #login p { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+  #login button {
+    font-family: inherit; font-size: 14px; font-weight: 500; padding: 12px 32px;
+    border-radius: 999px; border: none; background: var(--accent); color: #fff; cursor: pointer;
+  }
+
+  #setup { display: none; background: var(--paper); border: 1px solid var(--hairline); border-radius: 12px; padding: 20px; font-size: 13px; margin-top: 20px; }
+  #setup code { display: block; background: #F2EDE2; padding: 10px; border-radius: 8px; font-size: 11px; margin-top: 8px; word-break: break-all; }
+
+  .section { margin-top: 26px; }
+  .section h2 {
+    font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--faint);
+    border-bottom: 1px solid var(--hairline); padding-bottom: 6px; margin-bottom: 10px;
+  }
+  .section h2.due { color: var(--warn); border-bottom-color: var(--warn); }
+
+  .item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--paper); border: 1px solid var(--hairline); border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 8px;
+  }
+  .item.overdue { border-color: rgba(168, 67, 47, 0.5); }
+  .chk {
+    width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--hairline-strong);
+    background: none; cursor: pointer; flex-shrink: 0; color: transparent; font-size: 14px; line-height: 1;
+  }
+  .chk:hover { border-color: var(--ok); color: var(--ok); }
+  .body { flex: 1; min-width: 0; }
+  .ttl { font-size: 14.5px; font-weight: 500; }
+  .meta { font-size: 11.5px; color: var(--muted); }
+  .meta .late { color: var(--warn); font-weight: 700; }
+  .item .edit {
+    background: none; border: none; cursor: pointer; color: var(--faint); font-size: 15px; padding: 4px;
+  }
+  .item .edit:hover { color: var(--accent); }
+  .empty { font-size: 12.5px; color: var(--faint); padding: 4px 2px; }
+
+  #addBtn {
+    width: 100%; margin-top: 24px; font-family: inherit; font-size: 13.5px; font-weight: 500;
+    padding: 13px; border-radius: 12px; border: 1.5px dashed var(--hairline-strong);
+    background: none; color: var(--accent); cursor: pointer;
+  }
+  #addBtn:hover { background: var(--paper); }
+
+  dialog {
+    border: 1px solid var(--hairline); border-radius: 14px; padding: 22px;
+    width: min(92vw, 420px); background: var(--paper); color: var(--ink);
+    font-family: inherit;
+  }
+  dialog::backdrop { background: rgba(30, 24, 10, 0.35); }
+  dialog h3 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+  dialog label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  dialog input, dialog select {
+    width: 100%; font-family: inherit; font-size: 14px; padding: 9px 12px;
+    border: 1px solid var(--hairline-strong); border-radius: 8px; background: #fff; color: var(--ink);
+  }
+  .dlgrow { display: flex; gap: 10px; }
+  .dlgrow > div { flex: 1; }
+  .dlgbtns { display: flex; gap: 8px; margin-top: 20px; }
+  .dlgbtns button {
+    font-family: inherit; font-size: 13.5px; font-weight: 500; padding: 11px 0;
+    border-radius: 999px; cursor: pointer; flex: 1;
+  }
+  #dlgSave { background: var(--accent); color: #fff; border: none; }
+  #dlgCancel { background: none; border: 1px solid var(--hairline-strong); color: var(--ink); }
+  #dlgDelete { background: none; border: none; color: var(--warn); flex: 0 0 auto; padding: 11px 12px; font-size: 12.5px; }
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); font-size: 12.5px; padding: 9px 18px;
+    border-radius: 999px; opacity: 0; transition: opacity 0.3s; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div id="login">
+    <h1>定期リマインダー</h1>
+    <p>くり返しの仕事を、忘れないしくみに。</p>
+    <button onclick="signIn()">Googleでログイン</button>
+  </div>
+
+  <div id="main" style="display:none;">
+    <div class="topbar">
+      <div>
+        <h1>定期リマインダー</h1>
+        <p class="lead">Weekly・Monthly・年に数回のことを、期限が来たらお知らせします</p>
+      </div>
+      <button onclick="signOut()">ログアウト</button>
+    </div>
+
+    <div id="setup">
+      <strong>初期設定が必要です</strong><br>
+      データの保存先(routinesテーブル)がまだ作られていません。SupabaseのSQL Editorで、お渡ししているSQL(routines-setup.sql)を実行してから、このページを再読み込みしてください。
+    </div>
+
+    <div id="lists"></div>
+
+    <button id="addBtn" onclick="openDialog()">+ 定期タスクを追加</button>
+  </div>
+
+  <dialog id="dlg">
+    <h3 id="dlgTitle">定期タスクを追加</h3>
+    <label>タスク名</label>
+    <input id="fTitle" type="text" placeholder="例: 請求書を送る、換気扇フィルター交換">
+    <div class="dlgrow">
+      <div>
+        <label>くり返し</label>
+        <select id="fFreq">
+          <option value="week:1">毎週</option>
+          <option value="week:2">隔週</option>
+          <option value="month:1" selected>毎月</option>
+          <option value="month:2">2ヶ月ごと</option>
+          <option value="month:3">3ヶ月ごと</option>
+          <option value="month:6">半年ごと</option>
+          <option value="year:1">毎年</option>
+        </select>
+      </div>
+      <div>
+        <label>次回の予定日</label>
+        <input id="fNext" type="date">
+      </div>
+    </div>
+    <div class="dlgbtns">
+      <button id="dlgDelete" style="display:none;" onclick="removeItem()">削除</button>
+      <button id="dlgCancel" onclick="dlg.close()">キャンセル</button>
+      <button id="dlgSave" onclick="saveItem()">保存</button>
+    </div>
+  </dialog>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://kzzdsibwjvocbihfqtlv.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_n2qWIOJzVfrzjYANDe4UzA_O4dLVmZ1';
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+
+  let currentUser = null;
+  let items = [];
+  let editingId = null;
+  const dlg = document.getElementById('dlg');
+
+  const FREQ_LABEL = { 'week:1': '毎週', 'week:2': '隔週', 'month:1': '毎月', 'month:2': '2ヶ月ごと', 'month:3': '3ヶ月ごと', 'month:6': '半年ごと', 'year:1': '毎年' };
+
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function addInterval(dateStr, unit, n) {
+    const d = new Date(dateStr + 'T00:00:00');
+    if (unit === 'week') d.setDate(d.getDate() + 7 * n);
+    else if (unit === 'month') d.setMonth(d.getMonth() + n);
+    else if (unit === 'year') d.setFullYear(d.getFullYear() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function fmt(dateStr) {
+    const d = new Date(dateStr + 'T00:00:00');
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + ['日','月','火','水','木','金','土'][d.getDay()] + ')';
+  }
+  function daysDiff(a, b) {
+    return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+  }
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  async function signIn() {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.href.split('#')[0].split('?')[0] }
+    });
+    if (error) alert('ログインに失敗しました: ' + error.message);
+  }
+  async function signOut() { await sb.auth.signOut(); location.reload(); }
+
+  sb.auth.onAuthStateChange((event, session) => {
+    if (session && !currentUser) {
+      currentUser = session.user;
+      document.getElementById('login').style.display = 'none';
+      document.getElementById('main').style.display = 'block';
+      load();
+    } else if (event === 'SIGNED_OUT') {
+      currentUser = null;
+    }
+  });
+
+  async function load() {
+    const { data, error } = await sb.from('routines')
+      .select('*')
+      .eq('user_id', currentUser.id)
+      .order('next_due', { ascending: true });
+    if (error) {
+      if (error.code === '42P01' || /does not exist|schema cache/i.test(error.message)) {
+        document.getElementById('setup').style.display = 'block';
+      } else {
+        toast('読み込みエラー: ' + error.message);
+      }
+      return;
+    }
+    document.getElementById('setup').style.display = 'none';
+    items = data || [];
+    render();
+  }
+
+  function render() {
+    const today = todayStr();
+    const soonLimit = addInterval(today, 'week', 1);
+    const due = items.filter(i => i.next_due <= today);
+    const soon = items.filter(i => i.next_due > today && i.next_due <= soonLimit);
+    const later = items.filter(i => i.next_due > soonLimit);
+    const box = document.getElementById('lists');
+    box.innerHTML = '';
+    box.appendChild(section('期限が来ています', due, 'due', '今日やることはありません 🎉'));
+    box.appendChild(section('7日以内', soon, '', 'この1週間の予定はありません'));
+    box.appendChild(section('その先の予定', later, '', 'まだ登録がありません'));
+  }
+
+  function section(title, arr, cls, emptyMsg) {
+    const s = document.createElement('div');
+    s.className = 'section';
+    const h = document.createElement('h2');
+    h.textContent = title + (arr.length ? '（' + arr.length + '）' : '');
+    if (cls) h.className = cls;
+    s.appendChild(h);
+    if (!arr.length) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = emptyMsg;
+      s.appendChild(e);
+      return s;
+    }
+    const today = todayStr();
+    arr.forEach(i => {
+      const row = document.createElement('div');
+      row.className = 'item' + (i.next_due < today ? ' overdue' : '');
+      const late = daysDiff(i.next_due, today);
+      const lateTxt = i.next_due < today ? '<span class="late">' + late + '日超過 · </span>' : '';
+      const doneTxt = i.last_done ? ' · 前回 ' + fmt(i.last_done) : '';
+      row.innerHTML =
+        '<button class="chk" title="完了にする">✓</button>' +
+        '<div class="body"><div class="ttl"></div>' +
+        '<div class="meta">' + lateTxt + (FREQ_LABEL[i.freq_unit + ':' + i.freq_interval] || '') + ' · 次回 ' + fmt(i.next_due) + doneTxt + '</div></div>' +
+        '<button class="edit" title="編集">✎</button>';
+      row.querySelector('.ttl').textContent = i.title;
+      row.querySelector('.chk').onclick = () => complete(i);
+      row.querySelector('.edit').onclick = () => openDialog(i);
+      s.appendChild(row);
+    });
+    return s;
+  }
+
+  async function complete(i) {
+    const today = todayStr();
+    const next = addInterval(today, i.freq_unit, i.freq_interval);
+    const prev = { next_due: i.next_due, last_done: i.last_done };
+    i.next_due = next; i.last_done = today;
+    render();
+    const { error } = await sb.from('routines')
+      .update({ next_due: next, last_done: today })
+      .eq('id', i.id).eq('user_id', currentUser.id);
+    if (error) {
+      i.next_due = prev.next_due; i.last_done = prev.last_done;
+      render();
+      toast('保存できませんでした: ' + error.message);
+    } else {
+      toast('おつかれさま！次回は ' + fmt(next) + ' です');
+    }
+  }
+
+  function openDialog(item) {
+    editingId = item ? item.id : null;
+    document.getElementById('dlgTitle').textContent = item ? '定期タスクを編集' : '定期タスクを追加';
+    document.getElementById('fTitle').value = item ? item.title : '';
+    document.getElementById('fFreq').value = item ? item.freq_unit + ':' + item.freq_interval : 'month:1';
+    document.getElementById('fNext').value = item ? item.next_due : todayStr();
+    document.getElementById('dlgDelete').style.display = item ? '' : 'none';
+    dlg.showModal();
+  }
+
+  async function saveItem() {
+    const title = document.getElementById('fTitle').value.trim();
+    const [unit, n] = document.getElementById('fFreq').value.split(':');
+    const next = document.getElementById('fNext').value;
+    if (!title) { alert('タスク名を入力してください'); return; }
+    if (!next) { alert('次回の予定日を選んでください'); return; }
+    const rec = { title: title, freq_unit: unit, freq_interval: parseInt(n, 10), next_due: next };
+    let error;
+    if (editingId) {
+      ({ error } = await sb.from('routines').update(rec).eq('id', editingId).eq('user_id', currentUser.id));
+    } else {
+      rec.user_id = currentUser.id;
+      ({ error } = await sb.from('routines').insert(rec));
+    }
+    if (error) { alert('保存できませんでした: ' + error.message); return; }
+    dlg.close();
+    await load();
+    toast('保存しました');
+  }
+
+  async function removeItem() {
+    if (!editingId || !confirm('この定期タスクを削除しますか？')) return;
+    const { error } = await sb.from('routines').delete().eq('id', editingId).eq('user_id', currentUser.id);
+    if (error) { alert('削除できませんでした: ' + error.message); return; }
+    dlg.close();
+    await load();
+    toast('削除しました');
+  }
+</script>
+</body>
+</html>
